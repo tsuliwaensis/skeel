@@ -1,0 +1,27 @@
+{
+  "configurations": [
+    {
+      "id": "36f1de22-72ed-4726-b0f4-a9d8526c1272",
+      "name": "Default",
+      "options": {}
+    }
+  ],
+  "defaultOptions": {},
+  "testTargets": [
+    {
+      "target": {
+        "containerPath": "container:Skeel.xcodeproj",
+        "identifier": "000000000000000000000003",
+        "name": "SkeelTests"
+      }
+    },
+    {
+      "target": {
+        "containerPath": "container:Skeel.xcodeproj",
+        "identifier": "00000000000000000000006E",
+        "name": "SkeelCoreTests"
+      }
+    }
+  ],
+  "version": 1
+}
