@@ -144,6 +144,7 @@ public func describeError(_ error: any Error, scoped: Bool = false) -> String {
     switch aws?.errorCode {
     case "AccessDenied", "Forbidden": return scoped ? "Access denied. Check permissions for the selected bucket and operation." : "Access denied. For bucket-scoped credentials, enter bucket names in the connection."
     case "InvalidAccessKeyId": return "Unknown Access Key ID for this provider."
+    case "InvalidPart": return "S3 could not verify all parts of this transfer (InvalidPart). Retry the transfer."
     case "SignatureDoesNotMatch": return "Signature mismatch. Check the Secret Access Key, region, and endpoint."
     case "PermanentRedirect", "AuthorizationHeaderMalformed":
         if let region = (error as? HTTPError)?.httpResponse.headers.value(for: "x-amz-bucket-region") {

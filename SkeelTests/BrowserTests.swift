@@ -86,10 +86,11 @@ import SkeelCore
     let table = try #require(findTable(in: host, columns: 5))
     func checkHeaders(_ table: NSTableView, family: String, points: CGFloat) throws {
         let header = try #require(table.headerView)
+        let selectedFont = try #require(NSFont(descriptor: NSFontDescriptor(fontAttributes: [.family: family]), size: points))
         for column in table.tableColumns {
             let title = column.headerCell.attributedStringValue
             let font = try #require(title.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)
-            #expect(font.familyName == family)
+            #expect(font.fontName == selectedFont.fontName)
             #expect(font.pointSize == points)
             #expect(header.bounds.height >= ceil(font.ascender - font.descender))
         }
@@ -103,6 +104,11 @@ import SkeelCore
     try await Task.sleep(for: .milliseconds(150))
     let type = try #require(table.tableColumns.first { $0.title == "Type" })
     #expect(type.headerCell.accessibilitySortDirection() == .ascending)
+    try checkHeaders(table, family: "Georgia", points: 36)
+    model.sort[0].order = .reverse
+    try await Task.sleep(for: .milliseconds(150))
+    #expect(type.headerCell.accessibilitySortDirection() == .descending)
+    try checkHeaders(table, family: "Georgia", points: 36)
     model.location = Location("test")
     model.buckets = [BucketEntry(name: "example", timestamp: .now)]
     try await Task.sleep(for: .milliseconds(150))

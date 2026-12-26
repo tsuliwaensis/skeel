@@ -1,18 +1,26 @@
 import SwiftUI
 
-// SwiftUI styles the header text, but AppKit keeps the original header height.
+// AppKit normally substitutes a semibold font for the primary sort column.
+// Store the chosen face on the cell so AppKit's drawing copies use it too.
+private final class ColumnHeaderCell: NSTableHeaderCell {
+    override var font: NSFont? {
+        get { representedObject as? NSFont ?? super.font }
+        set { super.font = newValue }
+    }
+}
+
 struct TableHeaderHeight: NSViewRepresentable {
     let font: NSFont
 
     func makeNSView(context: Context) -> Marker { Marker() }
 
     func updateNSView(_ view: Marker, context: Context) {
-        view.minimumHeight = ceil(font.ascender - font.descender + font.leading) + 8
+        view.font = font
         view.scheduleUpdate()
     }
 
     final class Marker: NSView {
-        var minimumHeight: CGFloat = 0
+        var font: NSFont = .systemFont(ofSize: NSFont.smallSystemFontSize)
         private weak var header: NSTableHeaderView?
         private var systemHeight: CGFloat = 0
 
@@ -24,10 +32,10 @@ struct TableHeaderHeight: NSViewRepresentable {
         }
 
         func scheduleUpdate() {
-            DispatchQueue.main.async { [weak self] in self?.applyHeight() }
+            DispatchQueue.main.async { [weak self] in self?.applyHeaderStyle() }
         }
 
-        private func applyHeight() {
+        private func applyHeaderStyle() {
             guard window != nil else { return }
             var ancestor = superview
             while let container = ancestor {
@@ -36,7 +44,17 @@ struct TableHeaderHeight: NSViewRepresentable {
                         header = current
                         systemHeight = current.frame.height
                     }
-                    let height = max(systemHeight, minimumHeight)
+                    for column in table.tableColumns {
+                        let cell = column.headerCell
+                        if cell is ColumnHeaderCell, cell.font == font { continue }
+                        let replacement = ColumnHeaderCell(textCell: column.title)
+                        replacement.representedObject = font
+                        replacement.alignment = cell.alignment
+                        replacement.lineBreakMode = cell.lineBreakMode
+                        column.headerCell = replacement
+                        current.needsDisplay = true
+                    }
+                    let height = max(systemHeight, ceil(font.ascender - font.descender + font.leading) + 8)
                     if current.frame.height != height {
                         current.frame.size.height = height
                         table.enclosingScrollView?.tile()

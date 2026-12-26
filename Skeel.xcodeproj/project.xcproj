@@ -1,5 +1,5 @@
 {
-  "organization": "RHPT, Inc.",
+  "organization": "RHPT.",
   "default-configuration": "Release",
   "configurations": [
     { "name": "Debug", "file": "Config/Debug.xcconfig" },
@@ -75,11 +75,13 @@
         "CLANG_ENABLE_OBJC_WEAK": "YES",
         "CODE_SIGN_IDENTITY": "Apple Development",
         "CODE_SIGN_STYLE": "Automatic",
-        "CURRENT_PROJECT_VERSION": "1795906495",
+        "CURRENT_PROJECT_VERSION": "1798247288",
         "DEAD_CODE_STRIPPING": "YES",
         "DEVELOPMENT_TEAM": "F8AV3SGQFB",
         "ENABLE_HARDENED_RUNTIME": "YES",
+        "INFOPLIST_KEY_LSApplicationCategoryType": "public.app-category.utilities",
         "MACOSX_DEPLOYMENT_TARGET": "26.6",
+        "MARKETING_VERSION": "0.0.2",
         "PROVISIONING_PROFILE_SPECIFIER": "",
       },
     }, {
@@ -158,6 +160,7 @@
     },
   ],
   "build-settings": {
+    "ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS": "YES",
     "CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING": "YES",
     "CLANG_WARN_BOOL_CONVERSION": "YES",
     "CLANG_WARN_COMMA": "YES",
@@ -189,5 +192,5 @@
     "STRING_CATALOG_GENERATE_SYMBOLS": "YES",
     "SWIFT_COMPILATION_MODE[config=Release]": "wholemodule",
   },
-  "last-upgrade": "27.2",
+  "last-upgrade": "27.3",
 }

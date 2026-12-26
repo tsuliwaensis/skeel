@@ -1,5 +1,6 @@
 import Foundation
 import AWSS3
+import AWSClientRuntime
 import UniformTypeIdentifiers
 
 public typealias TransferProgress = @Sendable (Double) async -> Void
@@ -50,31 +51,91 @@ extension S3Service {
                 contentType: type, key: key, metadata: metadata?.metadata))
         } else {
             let start = try await client.createMultipartUpload(input: .init(bucket: bucket, cacheControl: metadata?.cacheControl,
+                checksumAlgorithm: .crc32, checksumType: .composite,
                 contentDisposition: metadata?.contentDisposition, contentEncoding: metadata?.contentEncoding, contentLanguage: metadata?.contentLanguage,
                 contentType: type, key: key, metadata: metadata?.metadata))
             guard let id = start.uploadId else { throw SkeelError("Missing multipart upload ID.") }
             do {
-                var parts = [S3ClientTypes.CompletedPart]()
-                var sent = 0
-                while let data = try handle.read(upToCount: partSize), !data.isEmpty {
-                    try Task.checkCancellation()
-                    let number = parts.count + 1
-                    let result = try await client.uploadPart(input: .init(body: .data(data), bucket: bucket, key: key, partNumber: number, uploadId: id))
-                    parts.append(.init(checksumCRC32: result.checksumCRC32, checksumCRC32C: result.checksumCRC32C,
-                                       checksumCRC64NVME: result.checksumCRC64NVME, checksumSHA1: result.checksumSHA1,
-                                       checksumSHA256: result.checksumSHA256, eTag: result.eTag, partNumber: number))
-                    sent += data.count
-                    await progress(Double(sent) / Double(size))
-                }
-                try Task.checkCancellation()
-                guard sent == size else { throw SkeelError("The upload source changed size.") }
-                _ = try await client.completeMultipartUpload(input: .init(bucket: bucket, key: key, multipartUpload: .init(parts: parts), uploadId: id))
+                try await uploadParts(handle, size: Int(size), partSize: partSize, bucket: bucket, key: key, id: id, progress: progress)
             } catch {
                 try await abortMultipart(bucket: bucket, key: key, id: id, cause: error)
                 throw error
             }
         }
         await progress(1)
+    }
+
+    private func uploadParts(_ file: FileHandle, size: Int, partSize: Int, bucket: String, key: String,
+                             id: String, progress: TransferProgress) async throws {
+        func send(_ index: Int, expectedChecksum: String? = nil) async throws -> S3ClientTypes.CompletedPart {
+            try Task.checkCancellation()
+            let offset = index * partSize
+            let length = min(partSize, size - offset)
+            try file.seek(toOffset: UInt64(offset))
+            guard let data = try file.read(upToCount: length), data.count == length else {
+                throw SkeelError("The upload source changed size.")
+            }
+            let number = index + 1
+            let result = try await client.uploadPart(input: .init(body: .data(data), bucket: bucket,
+                checksumAlgorithm: .crc32, checksumCRC32: expectedChecksum, key: key, partNumber: number, uploadId: id))
+            guard let tag = result.eTag, !tag.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw SkeelError("S3 returned no ETag for upload part \(number).")
+            }
+            guard let checksum = result.checksumCRC32, !checksum.isEmpty else {
+                throw SkeelError("S3 returned no CRC32 checksum for upload part \(number).")
+            }
+            if let expectedChecksum, expectedChecksum != checksum {
+                throw SkeelError("The checksum changed while retrying upload part \(number).")
+            }
+            return .init(checksumCRC32: checksum, eTag: tag, partNumber: number)
+        }
+
+        func complete(_ parts: [S3ClientTypes.CompletedPart]) async throws {
+            try Task.checkCancellation()
+            guard try file.seekToEnd() == size else { throw SkeelError("The upload source changed size.") }
+            _ = try await client.completeMultipartUpload(input: .init(bucket: bucket, key: key,
+                multipartUpload: .init(parts: parts), uploadId: id))
+        }
+
+        var parts = [S3ClientTypes.CompletedPart]()
+        for offset in stride(from: 0, to: size, by: partSize) {
+            parts.append(try await send(parts.count))
+            let sent = offset + partSize
+            if sent < size { await progress(Double(sent) / Double(size)) }
+        }
+        do {
+            try await complete(parts)
+        } catch where (error as? AWSServiceError)?.errorCode == "InvalidPart" {
+            let retry = try await partsToRetry(parts, bucket: bucket, key: key, id: id)
+            guard !retry.isEmpty else { throw error }
+            for index in retry {
+                // Have S3 reject the replacement if the source bytes changed since the first read.
+                parts[index] = try await send(index, expectedChecksum: parts[index].checksumCRC32)
+            }
+            try await complete(parts)
+        }
+    }
+
+    // ListParts is for verification only. Always complete with the ETags returned by UploadPart.
+    private func partsToRetry(_ parts: [S3ClientTypes.CompletedPart], bucket: String, key: String, id: String) async throws -> IndexSet {
+        try Task.checkCancellation()
+        let pages = client.listPartsPaginated(input: .init(bucket: bucket, key: key, uploadId: id))
+        var retry = IndexSet(integersIn: parts.indices)
+        do {
+            for try await page in pages {
+                try Task.checkCancellation()
+                for remote in page.parts ?? [] {
+                    guard let number = remote.partNumber, number > 0, number <= parts.count else { continue }
+                    let local = parts[number - 1]
+                    guard remote.eTag == local.eTag else { continue }
+                    if let checksum = remote.checksumCRC32, checksum != local.checksumCRC32 { continue }
+                    retry.remove(number - 1)
+                }
+            }
+        } catch where (error as? AWSServiceError)?.errorCode == "AccessDenied" {
+            throw SkeelError("S3 rejected an upload part and denied permission to check the uploaded parts (s3:ListMultipartUploadParts).")
+        }
+        return retry
     }
 
     @discardableResult
